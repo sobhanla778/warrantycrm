@@ -1,0 +1,27 @@
+# Render Blueprint — deploy with "New +" -> "Blueprint" and point at this repo.
+services:
+  - type: web
+    name: warranty-crm-api
+    runtime: node
+    plan: free
+    buildCommand: npm install && npx prisma generate
+    startCommand: npx prisma migrate deploy && node src/index.js
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: warranty-crm-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 1d
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGINS
+        value: https://your-frontend.vercel.app
+      - key: WARRANTY_EXPIRY_WARNING_DAYS
+        value: 30
+
+databases:
+  - name: warranty-crm-db
+    plan: free

@@ -1,0 +1,188 @@
+// ============================================================
+// Warranty Management CRM — Database Schema
+// Multi-tenant strategy: shared database, shared schema,
+// every tenant-owned row carries a tenantId column that is
+// enforced by application middleware on every query.
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ------------------------------------------------------------
+// Tenancy & Identity
+// ------------------------------------------------------------
+
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  plan      String   @default("free") // free | pro | enterprise
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users         User[]
+  customers     Customer[]
+  products      Product[]
+  warranties    Warranty[]
+  claims        Claim[]
+  notifications Notification[]
+
+  @@map("tenants")
+}
+
+enum Role {
+  TENANT_ADMIN
+  MANAGER
+  AGENT
+}
+
+model User {
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  email        String
+  passwordHash String
+  name         String
+  role         Role     @default(AGENT)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  assignedClaims Claim[] @relation("AssignedAgent")
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+  @@map("users")
+}
+
+// ------------------------------------------------------------
+// Core domain
+// ------------------------------------------------------------
+
+model Customer {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  email     String?
+  phone     String?
+  address   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  warranties Warranty[]
+
+  @@index([tenantId])
+  @@map("customers")
+}
+
+model Product {
+  id            String   @id @default(uuid())
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name          String
+  sku           String?
+  category      String?
+  defaultCoverageMonths Int @default(12)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  warranties Warranty[]
+
+  @@index([tenantId])
+  @@map("products")
+}
+
+enum WarrantyStatus {
+  ACTIVE
+  EXPIRING_SOON
+  EXPIRED
+  VOID
+}
+
+model Warranty {
+  id            String         @id @default(uuid())
+  tenantId      String
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerId    String
+  customer      Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  serialNumber  String?
+  purchaseDate  DateTime
+  startDate     DateTime
+  endDate       DateTime
+  status        WarrantyStatus @default(ACTIVE)
+  terms         String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  claims Claim[]
+
+  @@index([tenantId])
+  @@index([tenantId, endDate])
+  @@map("warranties")
+}
+
+enum ClaimStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  REJECTED
+}
+
+enum ClaimPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model Claim {
+  id           String        @id @default(uuid())
+  tenantId     String
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  warrantyId   String
+  warranty     Warranty      @relation(fields: [warrantyId], references: [id], onDelete: Cascade)
+  assignedToId String?
+  assignedTo   User?         @relation("AssignedAgent", fields: [assignedToId], references: [id])
+  subject      String
+  description  String
+  status       ClaimStatus   @default(OPEN)
+  priority     ClaimPriority @default(MEDIUM)
+  resolution   String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  resolvedAt   DateTime?
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@map("claims")
+}
+
+enum NotificationType {
+  WARRANTY_EXPIRING
+  WARRANTY_EXPIRED
+  CLAIM_CREATED
+  CLAIM_UPDATED
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  tenantId  String
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  message   String
+  entityId  String
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([tenantId, isRead])
+  @@map("notifications")
+}
